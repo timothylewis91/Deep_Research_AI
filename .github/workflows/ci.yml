@@ -1,0 +1,102 @@
+name: Deep Research CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.9', '3.10', '3.11', '3.12']
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python-version }}
+
+    - name: Cache pip dependencies
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/pip
+        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+        restore-keys: |
+          ${{ runner.os }}-pip-
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install pylint black
+
+    - name: Check code formatting with Black
+      run: |
+        black --check *.py || echo "Code formatting issues found. Run 'black *.py' to fix."
+
+    - name: Lint with Pylint
+      run: |
+        pylint --disable=C0111,R0903 *.py || echo "Linting issues found. Please review."
+      continue-on-error: true
+
+    - name: Check for .env file in repo (security check)
+      run: |
+        if [ -f .env ]; then
+          echo "ERROR: .env file should not be in repository!"
+          exit 1
+        fi
+        echo "✓ No .env file found in repository"
+
+    - name: Verify required files exist
+      run: |
+        required_files=("README.md" "requirements.txt" ".env.example" ".gitignore" "DEPLOYMENT.md")
+        for file in "${required_files[@]}"; do
+          if [ ! -f "$file" ]; then
+            echo "ERROR: Required file $file is missing!"
+            exit 1
+          fi
+        done
+        echo "✓ All required files present"
+
+  security-check:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Install safety
+      run: pip install safety
+
+    - name: Check for known security vulnerabilities
+      run: |
+        pip install -r requirements.txt
+        safety check --json || echo "Security vulnerabilities found. Please review."
+      continue-on-error: true
+
+  check-dependencies:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Verify dependencies install cleanly
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        echo "✓ All dependencies installed successfully"
